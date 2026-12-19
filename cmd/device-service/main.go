@@ -17,6 +17,7 @@ import (
 
 	api "github.com/rakib/device-service/internal/api/http"
 	"github.com/rakib/device-service/internal/config"
+	"github.com/rakib/device-service/internal/db"
 	"github.com/rakib/device-service/internal/telemetry"
 )
 
@@ -53,6 +54,19 @@ func run() error {
 			logger.Error("failed to shut down telemetry", "err", err)
 		}
 	}()
+
+	if cfg.Database.MigrateOnStart {
+		if err := db.Migrate(cfg.Database.URL); err != nil {
+			return fmt.Errorf("failed to run migrations: %w", err)
+		}
+		logger.Info("database migrations applied")
+	}
+
+	database, err := db.New(ctx, cfg.Database.URL, db.Options{MaxConns: cfg.Database.MaxConns})
+	if err != nil {
+		return fmt.Errorf("failed to connect to database: %w", err)
+	}
+	defer database.Close()
 
 	apiServer := api.NewServer(api.ServerDeps{Logger: logger})
 

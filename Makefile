@@ -15,12 +15,15 @@ PKG          := ./...
 VERSION      ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS      := -s -w -X main.version=$(VERSION)
 MIGRATIONS   := migrations/postgres
-DATABASE_URL ?= postgres://devices:devices@localhost:5432/devices?sslmode=disable
-REDIS_ADDR   ?= localhost:6379
+POSTGRES_HOST_PORT ?= 5432
+REDIS_HOST_PORT    ?= 6379
+export POSTGRES_HOST_PORT REDIS_HOST_PORT
+DATABASE_URL ?= postgres://devices:devices@localhost:$(POSTGRES_HOST_PORT)/devices?sslmode=disable
+REDIS_ADDR   ?= localhost:$(REDIS_HOST_PORT)
 
 # Pinned tool versions (run via `go run`, nothing to install globally).
 GOLANGCI_LINT_VERSION := v2.12.2
-MIGRATE_VERSION := v4.20.1
+MIGRATE_VERSION := v4.19.1
 SQLC_VERSION    := v1.30.0
 MOQ_VERSION     := v0.6.0
 SWAG_VERSION    := v1.16.6
