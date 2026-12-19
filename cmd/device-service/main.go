@@ -18,6 +18,8 @@ import (
 	api "github.com/rakib/device-service/internal/api/http"
 	"github.com/rakib/device-service/internal/config"
 	"github.com/rakib/device-service/internal/db"
+	"github.com/rakib/device-service/internal/notify"
+	notifyredis "github.com/rakib/device-service/internal/notify/redis"
 	"github.com/rakib/device-service/internal/telemetry"
 )
 
@@ -68,6 +70,22 @@ func run() error {
 	}
 	defer database.Close()
 
+	backend, err := newNotifyBackend(ctx, cfg)
+	if err != nil {
+		return fmt.Errorf("failed to connect to notification backend: %w", err)
+	}
+	defer func() {
+		if err := backend.Close(); err != nil {
+			logger.Error("failed to close notification backend", "err", err)
+		}
+	}()
+
+	hub := notify.NewHub(notify.HubDeps{
+		Subscriber:   backend,
+		Logger:       logger,
+		ClientBuffer: cfg.SSE.ClientBuffer,
+	})
+
 	apiServer := api.NewServer(api.ServerDeps{Logger: logger})
 
 	httpServer := &nethttp.Server{
@@ -82,6 +100,12 @@ func run() error {
 
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
+		if err := hub.Run(gctx); err != nil {
+			return fmt.Errorf("notification hub failed: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
 		logger.Info("http server starting", "addr", httpServer.Addr)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, nethttp.ErrServerClosed) {
 			return fmt.Errorf("http server failed: %w", err)
@@ -90,6 +114,9 @@ func run() error {
 	})
 	g.Go(func() error {
 		<-gctx.Done()
+		// End notification streams first so long-lived connections do not
+		// hold up the HTTP drain.
+		hub.Close()
 		logger.Info("shutting down http server")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
@@ -104,4 +131,23 @@ func run() error {
 	}
 	logger.Info("service stopped")
 	return nil
+}
+
+// notifyBackend is the pub/sub backend used for state change notifications.
+type notifyBackend interface {
+	notify.Publisher
+	notify.Subscriber
+	Ping(ctx context.Context) error
+	Close() error
+}
+
+// newNotifyBackend builds the notification backend. To move off Redis, add an
+// adapter that passes notify/notifytest and construct it here.
+func newNotifyBackend(ctx context.Context, cfg *config.Config) (notifyBackend, error) {
+	return notifyredis.New(ctx, notifyredis.Options{
+		Addr:     cfg.Redis.Addr,
+		Password: cfg.Redis.Password,
+		DB:       cfg.Redis.DB,
+		TLS:      cfg.Redis.TLS,
+	})
 }
