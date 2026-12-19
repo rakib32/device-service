@@ -1,0 +1,71 @@
+version: "2"
+
+run:
+  timeout: 5m
+  build-tags:
+    - integration
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - errcheck
+    - errorlint
+    - gocritic
+    - gosec
+    - govet
+    - ineffassign
+    - misspell
+    - noctx
+    - revive
+    - staticcheck
+    - unconvert
+    - unused
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+        - shadow
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: var-naming
+        - name: receiver-naming
+        - name: error-return
+        - name: error-naming
+        - name: context-as-argument
+        - name: unused-parameter
+    gosec:
+      excludes:
+        - G104 # duplicated by errcheck
+  exclusions:
+    generated: lax
+    paths:
+      - internal/db/sqlc
+      - docs
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec
+          - noctx
+      - path: mocks/
+        linters:
+          - revive
+          - unused
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/rakib/device-service
+  exclusions:
+    generated: lax
+    paths:
+      - internal/db/sqlc
+      - docs

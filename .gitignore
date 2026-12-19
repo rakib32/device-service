@@ -32,3 +32,13 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Build output
+/build/
+/bin/
+
+# OS / editor noise
+.DS_Store
+
+# Reference documents (kept locally, never committed)
+*.pdf
