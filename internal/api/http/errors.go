@@ -19,6 +19,7 @@ const (
 	codeNotFound        = "not_found"
 	codeDeviceInUse     = "device_in_use"
 	codePayloadTooLarge = "payload_too_large"
+	codeUnavailable     = "unavailable"
 	codeInternal        = "internal_error"
 )
 
@@ -32,7 +33,7 @@ type errorResponse struct {
 
 type errorBody struct {
 	// Machine-readable error code.
-	Code string `json:"code" example:"validation_failed" enums:"validation_failed,invalid_cursor,not_found,device_in_use,payload_too_large,internal_error"`
+	Code string `json:"code" example:"validation_failed" enums:"validation_failed,invalid_cursor,not_found,device_in_use,payload_too_large,unavailable,internal_error"`
 	// Human-readable description.
 	Message string `json:"message" example:"name: must not be empty"`
 	// Offending field, for validation errors.

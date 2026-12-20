@@ -417,6 +417,61 @@
                     }
                 }
             }
+        },
+        "/v1/devices/{id}/events": {
+            "get": {
+                "description": "Server-Sent Events stream of the device's committed state changes. Each change is an event \"state_changed\" whose id is a per-change sequence number (strictly increasing per device) and whose data is a stateChangedEvent. Comment lines are sent as heartbeats. When the server ends the stream (shutdown, or the client could not keep up) it sends a final \"stream_closed\" event; clients should reconnect and re-read the device. Changes made while disconnected are not replayed. Create and delete are not state changes and produce no events.",
+                "produces": [
+                    "text/event-stream"
+                ],
+                "tags": [
+                    "devices"
+                ],
+                "summary": "Subscribe to device state changes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Device ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "in-use,inactive",
+                        "description": "Only report changes to these states (comma-separated)",
+                        "name": "states",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Event stream; the schema describes each event's data",
+                        "schema": {
+                            "$ref": "#/definitions/http.stateChangedEvent"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed ID or states",
+                        "schema": {
+                            "$ref": "#/definitions/http.errorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/http.errorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Notifications unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/http.errorResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -498,6 +553,7 @@
                         "not_found",
                         "device_in_use",
                         "payload_too_large",
+                        "unavailable",
                         "internal_error"
                     ],
                     "example": "validation_failed"
@@ -612,6 +668,37 @@
                         "inactive"
                     ],
                     "example": "in-use"
+                }
+            }
+        },
+        "http.stateChangedEvent": {
+            "type": "object",
+            "properties": {
+                "changed_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "device_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "new_state": {
+                    "type": "string",
+                    "enum": [
+                        "available",
+                        "in-use",
+                        "inactive"
+                    ],
+                    "example": "in-use"
+                },
+                "previous_state": {
+                    "type": "string",
+                    "enum": [
+                        "available",
+                        "in-use",
+                        "inactive"
+                    ],
+                    "example": "available"
                 }
             }
         }

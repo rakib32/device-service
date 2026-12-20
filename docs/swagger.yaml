@@ -60,6 +60,7 @@ definitions:
         - not_found
         - device_in_use
         - payload_too_large
+        - unavailable
         - internal_error
         example: validation_failed
         type: string
@@ -145,6 +146,29 @@ definitions:
     - brand
     - name
     - state
+    type: object
+  http.stateChangedEvent:
+    properties:
+      changed_at:
+        format: date-time
+        type: string
+      device_id:
+        format: uuid
+        type: string
+      new_state:
+        enum:
+        - available
+        - in-use
+        - inactive
+        example: in-use
+        type: string
+      previous_state:
+        enum:
+        - available
+        - in-use
+        - inactive
+        example: available
+        type: string
     type: object
 info:
   contact: {}
@@ -432,6 +456,49 @@ paths:
           schema:
             $ref: '#/definitions/http.errorResponse'
       summary: Replace a device
+      tags:
+      - devices
+  /v1/devices/{id}/events:
+    get:
+      description: Server-Sent Events stream of the device's committed state changes.
+        Each change is an event "state_changed" whose id is a per-change sequence
+        number (strictly increasing per device) and whose data is a stateChangedEvent.
+        Comment lines are sent as heartbeats. When the server ends the stream (shutdown,
+        or the client could not keep up) it sends a final "stream_closed" event; clients
+        should reconnect and re-read the device. Changes made while disconnected are
+        not replayed. Create and delete are not state changes and produce no events.
+      parameters:
+      - description: Device ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Only report changes to these states (comma-separated)
+        example: in-use,inactive
+        in: query
+        name: states
+        type: string
+      produces:
+      - text/event-stream
+      responses:
+        "200":
+          description: Event stream; the schema describes each event's data
+          schema:
+            $ref: '#/definitions/http.stateChangedEvent'
+        "400":
+          description: Malformed ID or states
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "503":
+          description: Notifications unavailable
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+      summary: Subscribe to device state changes
       tags:
       - devices
 schemes:

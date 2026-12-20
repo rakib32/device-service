@@ -122,10 +122,13 @@ func run() error {
 	apiServer := api.NewServer(api.ServerDeps{
 		Logger:  logger,
 		Devices: devicesSvc,
+		Events:  hub,
 		ReadinessChecks: map[string]api.Checker{
 			"postgres": database,
 			"notify":   backend,
 		},
+		SSEHeartbeat:    cfg.SSE.HeartbeatInterval,
+		SSEWriteTimeout: cfg.HTTP.WriteTimeout,
 	})
 
 	httpServer := &nethttp.Server{
@@ -135,7 +138,9 @@ func run() error {
 		ReadTimeout:       cfg.HTTP.ReadTimeout,
 		WriteTimeout:      cfg.HTTP.WriteTimeout,
 		IdleTimeout:       cfg.HTTP.IdleTimeout,
-		BaseContext:       func(net.Listener) context.Context { return ctx },
+		// No BaseContext: request contexts must not inherit the signal context,
+		// or SIGTERM would cancel in-flight requests instead of letting
+		// Shutdown drain them (and SSE streams end via hub.Close instead).
 	}
 
 	g, gctx := errgroup.WithContext(ctx)
