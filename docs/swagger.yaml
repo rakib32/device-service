@@ -1,0 +1,445 @@
+basePath: /
+definitions:
+  http.createDeviceRequest:
+    properties:
+      brand:
+        example: Google
+        maxLength: 255
+        minLength: 1
+        type: string
+      name:
+        example: Pixel 9
+        maxLength: 255
+        minLength: 1
+        type: string
+      state:
+        description: Defaults to available.
+        enum:
+        - available
+        - in-use
+        - inactive
+        example: available
+        type: string
+    required:
+    - brand
+    - name
+    type: object
+  http.deviceResponse:
+    properties:
+      brand:
+        example: Google
+        type: string
+      created_at:
+        format: date-time
+        type: string
+      id:
+        example: 0190a8f2-7b3c-7d4e-8f00-112233445566
+        format: uuid
+        type: string
+      name:
+        example: Pixel 9
+        type: string
+      state:
+        enum:
+        - available
+        - in-use
+        - inactive
+        example: available
+        type: string
+      updated_at:
+        format: date-time
+        type: string
+    type: object
+  http.errorBody:
+    properties:
+      code:
+        description: Machine-readable error code.
+        enum:
+        - validation_failed
+        - invalid_cursor
+        - not_found
+        - device_in_use
+        - payload_too_large
+        - internal_error
+        example: validation_failed
+        type: string
+      field:
+        description: Offending field, for validation errors.
+        example: name
+        type: string
+      message:
+        description: Human-readable description.
+        example: 'name: must not be empty'
+        type: string
+    type: object
+  http.errorResponse:
+    properties:
+      error:
+        $ref: '#/definitions/http.errorBody'
+    type: object
+  http.healthResponse:
+    properties:
+      checks:
+        additionalProperties:
+          type: string
+        description: Per-dependency status (readiness only).
+        type: object
+      status:
+        enum:
+        - ok
+        - unavailable
+        example: ok
+        type: string
+    type: object
+  http.listDevicesResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/http.deviceResponse'
+        type: array
+      next_cursor:
+        description: Opaque cursor for the next page; null on the last page.
+        example: eyJ0IjoiMjAyNi0wMS0wMlQwMzowNDowNVoiLCJpZCI6IjAxOTAuLi4ifQ
+        type: string
+    type: object
+  http.patchDeviceRequest:
+    properties:
+      brand:
+        example: Google
+        maxLength: 255
+        minLength: 1
+        type: string
+      name:
+        example: Pixel 9
+        maxLength: 255
+        minLength: 1
+        type: string
+      state:
+        enum:
+        - available
+        - in-use
+        - inactive
+        example: inactive
+        type: string
+    type: object
+  http.replaceDeviceRequest:
+    properties:
+      brand:
+        example: Google
+        maxLength: 255
+        minLength: 1
+        type: string
+      name:
+        example: Pixel 9
+        maxLength: 255
+        minLength: 1
+        type: string
+      state:
+        enum:
+        - available
+        - in-use
+        - inactive
+        example: in-use
+        type: string
+    required:
+    - brand
+    - name
+    - state
+    type: object
+info:
+  contact: {}
+  description: |-
+    Manage devices and subscribe to their state changes.
+    Errors use the body {"error": {"code", "message", "field"}}.
+  title: Device Service API
+  version: "1.0"
+paths:
+  /healthz:
+    get:
+      description: Reports that the process is up and serving HTTP.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.healthResponse'
+      summary: Liveness probe
+      tags:
+      - health
+  /readyz:
+    get:
+      description: Checks that the database and the notification backend are reachable.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.healthResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/http.healthResponse'
+      summary: Readiness probe
+      tags:
+      - health
+  /v1/devices:
+    get:
+      description: 'Lists devices newest first, optionally filtered by brand (case-insensitive
+        exact match) and/or state. Uses keyset pagination: pass next_cursor from the
+        previous page as cursor. The Link header carries the next page URL with the
+        same filters.'
+      parameters:
+      - description: Filter by brand (case-insensitive)
+        in: query
+        name: brand
+        type: string
+      - description: Filter by state
+        enum:
+        - available
+        - in-use
+        - inactive
+        in: query
+        name: state
+        type: string
+      - default: 50
+        description: Page size
+        in: query
+        maximum: 200
+        minimum: 1
+        name: limit
+        type: integer
+      - description: Cursor from a previous page's next_cursor
+        in: query
+        name: cursor
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          headers:
+            Link:
+              description: <...>; rel=\"next\" when there is a next page
+              type: string
+          schema:
+            $ref: '#/definitions/http.listDevicesResponse'
+        "400":
+          description: Invalid filter, limit or cursor
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+      summary: List devices
+      tags:
+      - devices
+    post:
+      consumes:
+      - application/json
+      description: Creates a device. The state defaults to "available". id, created_at
+        and updated_at are assigned by the server and rejected in the body.
+      parameters:
+      - description: Device to create
+        in: body
+        name: device
+        required: true
+        schema:
+          $ref: '#/definitions/http.createDeviceRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          headers:
+            Location:
+              description: URL of the new device
+              type: string
+          schema:
+            $ref: '#/definitions/http.deviceResponse'
+        "400":
+          description: Invalid body or field
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "413":
+          description: Body too large
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+      summary: Create a device
+      tags:
+      - devices
+  /v1/devices/{id}:
+    delete:
+      parameters:
+      - description: Device ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Malformed ID
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "409":
+          description: Device is in use
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+      summary: Delete a device
+      tags:
+      - devices
+    get:
+      parameters:
+      - description: Device ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.deviceResponse'
+        "400":
+          description: Malformed ID
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+      summary: Get a device
+      tags:
+      - devices
+    patch:
+      consumes:
+      - application/json
+      description: Updates the supplied fields only. Name and brand cannot change
+        while the device is in use (sending the current values is allowed). A state
+        change notifies subscribers.
+      parameters:
+      - description: Device ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Fields to update
+        in: body
+        name: device
+        required: true
+        schema:
+          $ref: '#/definitions/http.patchDeviceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.deviceResponse'
+        "400":
+          description: Invalid body or field, read-only field supplied, or no field
+            supplied
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "409":
+          description: Name/brand change while in use
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "413":
+          description: Body too large
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+      summary: Partially update a device
+      tags:
+      - devices
+    put:
+      consumes:
+      - application/json
+      description: 'Full update: name, brand and state are all required. Name and
+        brand cannot change while the device is in use (sending the current values
+        is allowed). A state change notifies subscribers.'
+      parameters:
+      - description: Device ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: New device data
+        in: body
+        name: device
+        required: true
+        schema:
+          $ref: '#/definitions/http.replaceDeviceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/http.deviceResponse'
+        "400":
+          description: Invalid body or field, or read-only field supplied
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "409":
+          description: Name/brand change while in use
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "413":
+          description: Body too large
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/http.errorResponse'
+      summary: Replace a device
+      tags:
+      - devices
+schemes:
+- http
+- https
+swagger: "2.0"
+tags:
+- description: Device management
+  name: devices
+- description: Liveness and readiness probes
+  name: health

@@ -1,4 +1,15 @@
 // Command device-service runs the device management REST API.
+//
+//	@title						Device Service API
+//	@version					1.0
+//	@description				Manage devices and subscribe to their state changes.
+//	@description				Errors use the body {"error": {"code", "message", "field"}}.
+//	@BasePath					/
+//	@schemes					http https
+//	@tag.name					devices
+//	@tag.description			Device management
+//	@tag.name					health
+//	@tag.description			Liveness and readiness probes
 package main
 
 import (
@@ -22,6 +33,7 @@ import (
 	notifyredis "github.com/rakib/device-service/internal/notify/redis"
 	"github.com/rakib/device-service/internal/outbox"
 	"github.com/rakib/device-service/internal/repository"
+	"github.com/rakib/device-service/internal/service"
 	"github.com/rakib/device-service/internal/telemetry"
 )
 
@@ -88,10 +100,11 @@ func run() error {
 		ClientBuffer: cfg.SSE.ClientBuffer,
 	})
 
-	// The relay publishes committed outbox events; the devices service (wired
-	// with the HTTP handlers) wakes it after each committed state change.
+	// The relay publishes committed outbox events; the devices service wakes
+	// it after each committed state change.
+	outboxRepo := repository.NewOutbox(database)
 	relay := outbox.NewRelay(outbox.RelayDeps{
-		Store:        repository.NewOutbox(database),
+		Store:        outboxRepo,
 		Txr:          database,
 		Publisher:    backend,
 		Logger:       logger,
@@ -99,7 +112,21 @@ func run() error {
 		BatchSize:    cfg.Outbox.BatchSize,
 		Retention:    cfg.Outbox.Retention,
 	})
-	apiServer := api.NewServer(api.ServerDeps{Logger: logger})
+	devicesSvc := service.NewDevices(service.DevicesDeps{
+		DevicesRepo: repository.NewDevices(database),
+		Outbox:      outboxRepo,
+		Txr:         database,
+		Dispatcher:  relay,
+	})
+
+	apiServer := api.NewServer(api.ServerDeps{
+		Logger:  logger,
+		Devices: devicesSvc,
+		ReadinessChecks: map[string]api.Checker{
+			"postgres": database,
+			"notify":   backend,
+		},
+	})
 
 	httpServer := &nethttp.Server{
 		Addr:              net.JoinHostPort("", strconv.Itoa(cfg.HTTP.Port)),
