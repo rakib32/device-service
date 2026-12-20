@@ -136,12 +136,6 @@ func TestHubsAcrossReplicas(t *testing.T) {
 		}
 		subs = append(subs, s)
 	}
-	// A filtered subscriber on hub 0 that only wants inactive devices.
-	filtered, err := hubs[0].Subscribe(ctx, deviceID, domain.StateInactive)
-	if err != nil {
-		t.Fatalf("filtered Subscribe: %v", err)
-	}
-
 	events := []domain.StateChangedEvent{
 		{ID: 1, DeviceID: deviceID, PreviousState: domain.StateAvailable, NewState: domain.StateInUse, OccurredAt: time.Now()},
 		{ID: 2, DeviceID: deviceID, PreviousState: domain.StateInUse, NewState: domain.StateInactive, OccurredAt: time.Now()},
@@ -168,10 +162,7 @@ func TestHubsAcrossReplicas(t *testing.T) {
 			}
 		}
 	}
-	if got := receive(t, filtered); got.ID != 2 {
-		t.Fatalf("filtered subscriber got event %d, want 2", got.ID)
-	}
-	for i, s := range append(subs, filtered) {
+	for i, s := range subs {
 		select {
 		case e := <-s.Events():
 			t.Errorf("subscriber %d: unexpected extra event %+v", i, e)

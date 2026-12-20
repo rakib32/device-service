@@ -246,22 +246,24 @@ func TestDeviceEvents_StreamsStateChanges(t *testing.T) {
 	}
 }
 
-func TestDeviceEvents_StateFilter(t *testing.T) {
+func TestDeviceEvents_EveryStreamGetsEveryChange(t *testing.T) {
 	h := newSSEHarness(t, api.ServerDeps{}, 8)
 	id := uuid.New()
-	comma := h.open(id, "states=inactive,%20IN-USE")
-	repeated := h.open(id, "states=inactive&states=available")
-	comma.next(t)
-	repeated.next(t)
+	first, second := h.open(id, ""), h.open(id, "")
+	first.next(t)
+	second.next(t)
 
 	h.publish(id, 1, domain.StateAvailable, domain.StateInUse)
-	h.publish(id, 2, domain.StateInUse, domain.StateAvailable)
-	h.publish(id, 3, domain.StateAvailable, domain.StateInactive)
+	h.publish(id, 2, domain.StateInUse, domain.StateInactive)
 
-	expectStateChanged(t, comma.next(t), id, "1", domain.StateAvailable, domain.StateInUse)
-	expectStateChanged(t, comma.next(t), id, "3", domain.StateAvailable, domain.StateInactive)
-	expectStateChanged(t, repeated.next(t), id, "2", domain.StateInUse, domain.StateAvailable)
-	expectStateChanged(t, repeated.next(t), id, "3", domain.StateAvailable, domain.StateInactive)
+	for _, s := range []*sseStream{first, second} {
+		expectStateChanged(t, s.next(t), id, "1", domain.StateAvailable, domain.StateInUse)
+		expectStateChanged(t, s.next(t), id, "2", domain.StateInUse, domain.StateInactive)
+	}
+	// Both streams share one backend subscription for the device.
+	if n := len(h.sub.SubscribeCalls()); n != 1 {
+		t.Errorf("backend Subscribe calls = %d, want 1", n)
+	}
 }
 
 func TestDeviceEvents_Heartbeat(t *testing.T) {
@@ -340,22 +342,17 @@ func TestDeviceEvents_Errors(t *testing.T) {
 		}
 	})
 
-	t.Run("malformed id and states", func(t *testing.T) {
+	t.Run("malformed id", func(t *testing.T) {
 		h := newSSEHarness(t, api.ServerDeps{}, 8)
-		for _, tc := range []struct{ path, field string }{
-			{"/v1/devices/nope/events", "id"},
-			{"/v1/devices/" + uuid.NewString() + "/events?states=in-use,broken", "states"},
-		} {
-			resp, err := http.Get(h.url + tc.path) //nolint:noctx // test
-			if err != nil {
-				t.Fatal(err)
-			}
-			var body struct{ Error errorBody }
-			_ = json.NewDecoder(resp.Body).Decode(&body)
-			_ = resp.Body.Close()
-			if resp.StatusCode != http.StatusBadRequest || body.Error.Field != tc.field {
-				t.Errorf("%s: status %d, error %+v", tc.path, resp.StatusCode, body.Error)
-			}
+		resp, err := http.Get(h.url + "/v1/devices/nope/events") //nolint:noctx // test
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body struct{ Error errorBody }
+		_ = json.NewDecoder(resp.Body).Decode(&body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest || body.Error.Field != "id" {
+			t.Errorf("status %d, error %+v", resp.StatusCode, body.Error)
 		}
 		if len(h.sub.SubscribeCalls()) != 0 {
 			t.Error("subscribed for an invalid request")

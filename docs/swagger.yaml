@@ -474,11 +474,6 @@ paths:
         name: id
         required: true
         type: string
-      - description: Only report changes to these states (comma-separated)
-        example: in-use,inactive
-        in: query
-        name: states
-        type: string
       produces:
       - text/event-stream
       responses:
@@ -487,7 +482,7 @@ paths:
           schema:
             $ref: '#/definitions/http.stateChangedEvent'
         "400":
-          description: Malformed ID or states
+          description: Malformed ID
           schema:
             $ref: '#/definitions/http.errorResponse'
         "404":

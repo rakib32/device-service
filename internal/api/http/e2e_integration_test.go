@@ -171,8 +171,7 @@ func TestE2E_NotificationsAcrossReplicas(t *testing.T) {
 	d := a.create("Pixel 9", "Google", "")
 	onA := openStream(t, a.base+"/v1/devices/"+d.ID.String()+"/events")
 	onB := openStream(t, b.base+"/v1/devices/"+d.ID.String()+"/events")
-	inactiveOnB := openStream(t, b.base+"/v1/devices/"+d.ID.String()+"/events?states=inactive")
-	for _, s := range []*sseStream{onA, onB, inactiveOnB} {
+	for _, s := range []*sseStream{onA, onB} {
 		s.next(t) // subscribed
 	}
 
@@ -190,8 +189,6 @@ func TestE2E_NotificationsAcrossReplicas(t *testing.T) {
 			t.Errorf("%s: event ids not increasing: %s then %s", name, e1.ID, e2.ID)
 		}
 	}
-	expectE2EEvent(t, "filtered", inactiveOnB.next(t), d.ID, domain.StateInUse, domain.StateInactive)
-
 	b.expect(http.MethodGet, "/v1/devices/"+uuid.NewString()+"/events", "", http.StatusNotFound)
 }
 

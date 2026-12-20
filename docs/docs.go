@@ -439,13 +439,6 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
-                    },
-                    {
-                        "type": "string",
-                        "example": "in-use,inactive",
-                        "description": "Only report changes to these states (comma-separated)",
-                        "name": "states",
-                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -456,7 +449,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Malformed ID or states",
+                        "description": "Malformed ID",
                         "schema": {
                             "$ref": "#/definitions/http.errorResponse"
                         }

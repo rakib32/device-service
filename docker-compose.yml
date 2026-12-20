@@ -1,5 +1,35 @@
-# Local development dependencies. `make compose-up` starts Postgres and Redis;
-# run the service itself with `make run`.
+# Local stack.
+#
+#   make up            Postgres + Redis + one service replica   (http://localhost:8080)
+#   make up-replicas   ... plus a second replica                (http://localhost:8081)
+#   make compose-up    Postgres + Redis only, for `make run` / tests against them
+#   make down          stop everything and remove volumes
+#
+# Host ports are configurable (POSTGRES_HOST_PORT, REDIS_HOST_PORT,
+# APP_HOST_PORT, APP2_HOST_PORT) in case the defaults are taken locally.
+
+x-app: &app
+  image: device-service:local
+  environment:
+    DATABASE_URL: postgres://devices:devices@postgres:5432/devices?sslmode=disable
+    REDIS_ADDR: redis:6379
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    SHUTDOWN_TIMEOUT: 15s
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "/device-service", "healthcheck"]
+    interval: 5s
+    timeout: 5s
+    retries: 10
+    start_period: 5s
+  # Longer than SHUTDOWN_TIMEOUT, so a graceful shutdown is never cut short.
+  stop_grace_period: 20s
+  restart: unless-stopped
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -28,6 +58,24 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  app:
+    <<: *app
+    build:
+      context: .
+      args:
+        VERSION: ${VERSION:-dev}
+    ports:
+      - "${APP_HOST_PORT:-8080}:8080"
+
+  # A second replica sharing the same Postgres and Redis, to see cross-replica
+  # notifications: subscribe on one port, change the device through the other.
+  app-2:
+    <<: *app
+    profiles: ["replica"]
+    pull_policy: never # reuses the image built for app
+    ports:
+      - "${APP2_HOST_PORT:-8081}:8080"
 
 volumes:
   pgdata:

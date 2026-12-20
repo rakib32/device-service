@@ -49,9 +49,9 @@ func newHarness(t *testing.T, buffer int) *hubHarness {
 	return h
 }
 
-func (h *hubHarness) subscribe(id uuid.UUID, states ...domain.State) *notify.Subscription {
+func (h *hubHarness) subscribe(id uuid.UUID) *notify.Subscription {
 	h.t.Helper()
-	s, err := h.hub.Subscribe(context.Background(), id, states...)
+	s, err := h.hub.Subscribe(context.Background(), id)
 	if err != nil {
 		h.t.Fatalf("Subscribe: %v", err)
 	}
@@ -187,12 +187,11 @@ func TestHub_SubscribeBackendError(t *testing.T) {
 	}
 }
 
-func TestHub_DeliversByDeviceAndStateFilter(t *testing.T) {
+func TestHub_DeliversToEverySubscriberOfTheDevice(t *testing.T) {
 	h := newHarness(t, 4)
 	devA, devB := uuid.New(), uuid.New()
-	all := h.subscribe(devA)
-	inactiveOnly := h.subscribe(devA, domain.StateInactive)
-	inUseOrInactive := h.subscribe(devA, domain.StateInUse, domain.StateInactive)
+	first := h.subscribe(devA)
+	second := h.subscribe(devA)
 	other := h.subscribe(devB)
 
 	h.publish(
@@ -202,14 +201,12 @@ func TestHub_DeliversByDeviceAndStateFilter(t *testing.T) {
 	)
 	h.flush()
 
-	expectEvent(t, all, 1)
-	expectEvent(t, all, 2)
-	expectEvent(t, all, 3)
-	expectEvent(t, inactiveOnly, 2)
-	expectNoEvent(t, inactiveOnly)
-	expectEvent(t, inUseOrInactive, 1)
-	expectEvent(t, inUseOrInactive, 2)
-	expectNoEvent(t, inUseOrInactive)
+	for _, s := range []*notify.Subscription{first, second} {
+		expectEvent(t, s, 1)
+		expectEvent(t, s, 2)
+		expectEvent(t, s, 3)
+		expectNoEvent(t, s)
+	}
 	expectNoEvent(t, other)
 }
 

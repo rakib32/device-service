@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/rakib/device-service/internal/domain"
 	"github.com/rakib/device-service/internal/notify"
 )
 
@@ -26,7 +25,7 @@ const (
 
 // EventSubscriber subscribes to committed state changes of a device.
 type EventSubscriber interface {
-	Subscribe(ctx context.Context, deviceID uuid.UUID, states ...domain.State) (*notify.Subscription, error)
+	Subscribe(ctx context.Context, deviceID uuid.UUID) (*notify.Subscription, error)
 }
 
 // stateChangedEvent is the data of a "state_changed" SSE event.
@@ -48,12 +47,11 @@ type streamClosedEvent struct {
 //	@Description	Server-Sent Events stream of the device's committed state changes. Each change is an event "state_changed" whose id is a per-change sequence number (strictly increasing per device) and whose data is a stateChangedEvent. Comment lines are sent as heartbeats. When the server ends the stream (shutdown, or the client could not keep up) it sends a final "stream_closed" event; clients should reconnect and re-read the device. Changes made while disconnected are not replayed. Create and delete are not state changes and produce no events.
 //	@Tags			devices
 //	@Produce		text/event-stream
-//	@Param			id		path		string				true	"Device ID"	format(uuid)
-//	@Param			states	query		string				false	"Only report changes to these states (comma-separated)"	example(in-use,inactive)
-//	@Success		200		{object}	stateChangedEvent	"Event stream; the schema describes each event's data"
-//	@Failure		400		{object}	errorResponse		"Malformed ID or states"
-//	@Failure		404		{object}	errorResponse
-//	@Failure		503		{object}	errorResponse		"Notifications unavailable"
+//	@Param			id	path		string				true	"Device ID"	format(uuid)
+//	@Success		200	{object}	stateChangedEvent	"Event stream; the schema describes each event's data"
+//	@Failure		400	{object}	errorResponse		"Malformed ID"
+//	@Failure		404	{object}	errorResponse
+//	@Failure		503	{object}	errorResponse		"Notifications unavailable"
 //	@Router			/v1/devices/{id}/events [get]
 func (s *Server) deviceEvents(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r)
@@ -61,15 +59,9 @@ func (s *Server) deviceEvents(w http.ResponseWriter, r *http.Request) {
 		s.writeError(w, r, err)
 		return
 	}
-	states, err := parseStates(r.URL.Query()["states"])
-	if err != nil {
-		s.writeError(w, r, err)
-		return
-	}
-
 	// Subscribe before checking that the device exists, so that no change
 	// committed after that check can be missed.
-	sub, err := s.events.Subscribe(r.Context(), id, states...)
+	sub, err := s.events.Subscribe(r.Context(), id)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			s.logger.ErrorContext(r.Context(), "failed to subscribe to device events",
@@ -126,28 +118,6 @@ func (s *Server) deviceEvents(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-}
-
-// parseStates accepts comma-separated and/or repeated "states" values.
-func parseStates(values []string) ([]domain.State, error) {
-	var states []domain.State
-	for _, v := range values {
-		for part := range strings.SplitSeq(v, ",") {
-			if strings.TrimSpace(part) == "" {
-				continue
-			}
-			st, err := domain.ParseState(part)
-			if err != nil {
-				var ve *domain.ValidationError
-				if errors.As(err, &ve) {
-					return nil, &domain.ValidationError{Field: "states", Reason: ve.Reason}
-				}
-				return nil, err
-			}
-			states = append(states, st)
-		}
-	}
-	return states, nil
 }
 
 func eventFrame(id, event string, data any) string {

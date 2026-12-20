@@ -17,7 +17,7 @@ LDFLAGS      := -s -w -X main.version=$(VERSION)
 MIGRATIONS   := migrations/postgres
 POSTGRES_HOST_PORT ?= 5432
 REDIS_HOST_PORT    ?= 6379
-export POSTGRES_HOST_PORT REDIS_HOST_PORT
+export POSTGRES_HOST_PORT REDIS_HOST_PORT VERSION
 DATABASE_URL ?= postgres://devices:devices@localhost:$(POSTGRES_HOST_PORT)/devices?sslmode=disable
 REDIS_ADDR   ?= localhost:$(REDIS_HOST_PORT)
 
@@ -92,13 +92,28 @@ migrate-down: ## Roll back the last migration
 migrate-create: ## Create a migration pair: make migrate-create name=add_x
 	$(GO) run -tags pgx5 github.com/golang-migrate/migrate/v4/cmd/migrate@$(MIGRATE_VERSION) create -ext sql -dir $(MIGRATIONS) -seq $(name)
 
+.PHONY: up
+up: ## Build and start Postgres, Redis and the service (http://localhost:8080)
+	docker compose up -d --build --wait postgres redis app
+
+.PHONY: up-replicas
+up-replicas: ## Like `up`, plus a second replica (http://localhost:8081)
+	docker compose --profile replica up -d --build --wait
+
+.PHONY: down
+down: ## Stop the whole stack and remove volumes
+	docker compose --profile replica down -v
+
+.PHONY: logs
+logs: ## Follow the service logs
+	docker compose --profile replica logs -f app app-2
+
 .PHONY: compose-up
-compose-up: ## Start local dependencies (Postgres, Redis)
+compose-up: ## Start only Postgres and Redis (for `make run` and local tools)
 	docker compose up -d --wait postgres redis
 
 .PHONY: compose-down
-compose-down: ## Stop local dependencies and remove volumes
-	docker compose down -v
+compose-down: down ## Alias of `down`
 
 .PHONY: docker-build
 docker-build: ## Build the container image

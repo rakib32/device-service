@@ -87,13 +87,12 @@ func NewHub(deps HubDeps) *Hub {
 	return h
 }
 
-// Subscribe registers a subscriber for state changes of deviceID. If states is
-// non-empty, only changes whose new state is one of them are delivered.
+// Subscribe registers a subscriber for state changes of deviceID.
 //
 // When Subscribe returns, every change published from then on is delivered
-// (subject to the filter) until the subscription ends. The caller must call
-// Close on the returned Subscription when done.
-func (h *Hub) Subscribe(ctx context.Context, deviceID uuid.UUID, states ...domain.State) (s *Subscription, err error) {
+// until the subscription ends. The caller must call Close on the returned
+// Subscription when done.
+func (h *Hub) Subscribe(ctx context.Context, deviceID uuid.UUID) (s *Subscription, err error) {
 	ctx, span := telemetry.StartSpan(ctx, tracerScope, "Hub.Subscribe",
 		attribute.String("device.id", deviceID.String()))
 	defer telemetry.EndSpan(span, &err)
@@ -116,7 +115,7 @@ func (h *Hub) Subscribe(ctx context.Context, deviceID uuid.UUID, states ...domai
 		}
 	}
 
-	s = newSubscription(h, deviceID, states, h.buffer)
+	s = newSubscription(h, deviceID, h.buffer)
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -256,7 +255,6 @@ func (h *Hub) remove(s *Subscription) {
 type Subscription struct {
 	hub      *Hub
 	deviceID uuid.UUID
-	states   map[domain.State]struct{} // nil: all states
 	events   chan domain.StateChangedEvent
 	done     chan struct{}
 
@@ -268,20 +266,13 @@ type Subscription struct {
 	err  error
 }
 
-func newSubscription(h *Hub, deviceID uuid.UUID, states []domain.State, buffer int) *Subscription {
-	s := &Subscription{
+func newSubscription(h *Hub, deviceID uuid.UUID, buffer int) *Subscription {
+	return &Subscription{
 		hub:      h,
 		deviceID: deviceID,
 		events:   make(chan domain.StateChangedEvent, buffer),
 		done:     make(chan struct{}),
 	}
-	if len(states) > 0 {
-		s.states = make(map[domain.State]struct{}, len(states))
-		for _, st := range states {
-			s.states[st] = struct{}{}
-		}
-	}
-	return s
 }
 
 // DeviceID returns the device this subscription follows.
@@ -322,8 +313,8 @@ func (s *Subscription) end(err error) bool {
 	return ended
 }
 
-// accept drops redeliveries (the relay publishes at least once, in outbox id
-// order) and applies the state filter.
+// accept drops redeliveries: the relay publishes at least once, in outbox id
+// order, so an id at or below the last delivered one was already seen.
 func (s *Subscription) accept(evt domain.StateChangedEvent) bool {
 	if evt.ID != 0 {
 		if evt.ID <= s.lastID {
@@ -331,9 +322,5 @@ func (s *Subscription) accept(evt domain.StateChangedEvent) bool {
 		}
 		s.lastID = evt.ID
 	}
-	if s.states == nil {
-		return true
-	}
-	_, ok := s.states[evt.NewState]
-	return ok
+	return true
 }

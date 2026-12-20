@@ -92,9 +92,9 @@ func newStack(t *testing.T, relays int) *stack {
 	}
 }
 
-func (s *stack) subscribe(t *testing.T, d *domain.Device, states ...domain.State) *notify.Subscription {
+func (s *stack) subscribe(t *testing.T, d *domain.Device) *notify.Subscription {
 	t.Helper()
-	sub, err := s.hub.Subscribe(context.Background(), d.ID, states...)
+	sub, err := s.hub.Subscribe(context.Background(), d.ID)
 	if err != nil {
 		t.Fatalf("Subscribe: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestStateChangesReachSubscribers(t *testing.T) {
 	s := newStack(t, 1)
 	d := s.create(t)
 	sub := s.subscribe(t, d)
-	inactiveOnly := s.subscribe(t, d, domain.StateInactive)
+	second := s.subscribe(t, d)
 
 	s.setState(t, d, domain.StateInUse)
 	e1 := next(t, sub)
@@ -168,7 +168,10 @@ func TestStateChangesReachSubscribers(t *testing.T) {
 	if e3.ID <= e1.ID {
 		t.Errorf("event ids not increasing: %d then %d", e1.ID, e3.ID)
 	}
-	expectTransition(t, next(t, inactiveOnly), domain.StateAvailable, domain.StateInactive)
+	// Every subscriber of the device sees the same changes.
+	expectTransition(t, next(t, second), domain.StateAvailable, domain.StateInUse)
+	expectTransition(t, next(t, second), domain.StateInUse, domain.StateAvailable)
+	expectTransition(t, next(t, second), domain.StateAvailable, domain.StateInactive)
 
 	// In-use devices cannot be deleted; others can.
 	s.setState(t, d, domain.StateInUse)

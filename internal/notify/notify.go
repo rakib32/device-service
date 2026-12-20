@@ -2,8 +2,8 @@
 //
 // It defines the transport-agnostic pub/sub ports (Publisher, Subscriber),
 // the versioned wire envelope carried over them, and the Hub that turns a
-// single backend subscription per device into many bounded, filtered,
-// in-process client streams.
+// single backend subscription per device into many bounded in-process client
+// streams.
 //
 // Backends (Redis today; NATS, Kafka, ... later) live in sub-packages, satisfy
 // the ports structurally, and are only imported by the composition root.
