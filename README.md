@@ -245,7 +245,7 @@ and satisfied by adapters, which only `main` wires together.
 ├──────────────────────────────────────────────────────────────────────────┤
 │ Application              internal/service    use-cases, transactions,    │
 │                                              outbox write                │
-│                          internal/outbox     relay: claim→publish→mark   │
+│                          internal/outbox     relay: read→publish→mark    │
 │                          internal/notify     hub + pub/sub ports,        │
 │                                              event envelope              │
 ├──────────────────────────────────────────────────────────────────────────┤
@@ -279,7 +279,7 @@ HTTP handler ─► service.Update ─► BEGIN
 
 ```text
 relay (one active at a time, via pg_try_advisory_xact_lock)
-  BEGIN; claim unpublished rows ORDER BY id FOR UPDATE SKIP LOCKED
+  BEGIN; read unpublished rows ORDER BY id LIMIT n  (no row locks needed)
   Publisher.Publish(devices.<id>.state, …)  ──►  Redis
   UPDATE … SET published_at = now(); COMMIT
                                                  │
@@ -356,11 +356,6 @@ with NATS, Kafka or another broker means adding an adapter package that passes
 the shared conformance suite (`internal/notify/notifytest`) and changing the
 one factory function in `main`.
 
-**One active relay, ordered per device.** A transaction-scoped advisory lock
-lets only one replica publish at a time, which keeps per-device order without
-coordination. Throughput is bounded by one relay (batched, one round trip per
-batch), which is ample here; partitioning relays by device hash is the
-next step if it is not.
 
 **SSE instead of WebSocket.** Notifications are one-way. SSE works over plain
 HTTP (proxies, auth headers, HTTP/2 multiplexing), has built-in reconnection in
@@ -373,10 +368,6 @@ rows when data changes between pages. Keyset pagination on
 inserts. Each filter combination has its own query and composite index rather
 than one query with optional predicates, so every plan is an index range scan.
 
-**Row locks and domain rules.** Updates read the device `FOR UPDATE`, apply the
-rules in the domain model, and write back in one transaction. This makes the
-in-use rules race-free and serialises concurrent state changes so that every
-event's `previous_state` is the previous event's `new_state`.
 
 ## Configuration
 
@@ -464,14 +455,10 @@ docs/                      generated OpenAPI document
 ## Future improvements
 
 **Notifications**
-- **Replay after reconnect:** switch to Redis Streams (or NATS JetStream) and
-  honour the SSE `Last-Event-ID` header, so clients receive the changes they
-  missed while disconnected.
 - **WebSocket transport** next to SSE, over the same hub, for clients that
   need bidirectional communication.
-- **Other brokers:** NATS JetStream or Kafka adapters (partitioned by device
-  ID) for durable, higher-volume fan-out; Redis Cluster sharded pub/sub
-  (`SPUBLISH`/`SSUBSCRIBE`) to spread channels across shards.
+- **Other brokers:** Kafka adapters or managed pub/sub (partitioned by device
+  ID) for durable, higher-volume fan-out
 - **Higher relay throughput:** partition relays by device-ID hash (one
   advisory lock per partition), or replace polling with change data capture
   (Debezium/logical replication) feeding the broker.
@@ -479,15 +466,8 @@ docs/                      generated OpenAPI document
   retries.
 
 **Scaling and operations**
-- Per-replica limits on concurrent event streams, with autoscaling on
-  connection count; connection draining that spreads reconnects over time.
 - Prometheus metrics: outbox lag and backlog, publish failures, active
   streams, dropped slow consumers, request latency.
 - PgBouncer in front of Postgres and read replicas for list/get traffic.
 - Partitioning or archiving the outbox table at high write volume.
 
-**API**
-- Optimistic concurrency with `ETag` / `If-Match` on updates.
-- Authentication, authorisation and per-client rate limiting.
-- Idempotency keys for `POST`.
-- Additional list sorting and filtering options (e.g. by creation date range).

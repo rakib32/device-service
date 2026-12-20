@@ -12,42 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const claimUnpublishedOutboxEvents = `-- name: ClaimUnpublishedOutboxEvents :many
-SELECT id, device_id, previous_state, new_state, occurred_at, published_at
-FROM device_state_outbox
-WHERE published_at IS NULL
-ORDER BY id
-LIMIT $1
-FOR UPDATE SKIP LOCKED
-`
-
-func (q *Queries) ClaimUnpublishedOutboxEvents(ctx context.Context, batchSize int32) ([]DeviceStateOutbox, error) {
-	rows, err := q.db.Query(ctx, claimUnpublishedOutboxEvents, batchSize)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []DeviceStateOutbox{}
-	for rows.Next() {
-		var i DeviceStateOutbox
-		if err := rows.Scan(
-			&i.ID,
-			&i.DeviceID,
-			&i.PreviousState,
-			&i.NewState,
-			&i.OccurredAt,
-			&i.PublishedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const deletePublishedOutboxEventsBefore = `-- name: DeletePublishedOutboxEventsBefore :execrows
 DELETE FROM device_state_outbox
 WHERE published_at IS NOT NULL
@@ -86,6 +50,43 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 		&i.PublishedAt,
 	)
 	return i, err
+}
+
+const listUnpublishedOutboxEvents = `-- name: ListUnpublishedOutboxEvents :many
+SELECT id, device_id, previous_state, new_state, occurred_at, published_at
+FROM device_state_outbox
+WHERE published_at IS NULL
+ORDER BY id
+LIMIT $1
+`
+
+// No row locks: only the holder of the relay advisory lock runs this, so no
+// other transaction competes for these rows.
+func (q *Queries) ListUnpublishedOutboxEvents(ctx context.Context, batchSize int32) ([]DeviceStateOutbox, error) {
+	rows, err := q.db.Query(ctx, listUnpublishedOutboxEvents, batchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeviceStateOutbox{}
+	for rows.Next() {
+		var i DeviceStateOutbox
+		if err := rows.Scan(
+			&i.ID,
+			&i.DeviceID,
+			&i.PreviousState,
+			&i.NewState,
+			&i.OccurredAt,
+			&i.PublishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const markOutboxEventsPublished = `-- name: MarkOutboxEventsPublished :execrows

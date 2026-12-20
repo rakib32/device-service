@@ -34,8 +34,9 @@ type Store interface {
 	// TryLock takes the transaction-scoped relay lock without waiting and
 	// reports whether it was acquired.
 	TryLock(ctx context.Context) (bool, error)
-	// ClaimUnpublished locks up to limit unpublished events in id order.
-	ClaimUnpublished(ctx context.Context, limit int) ([]domain.StateChangedEvent, error)
+	// ListUnpublished returns up to limit unpublished events in id order.
+	// The relay calls it only while holding the lock, so it needs no row locks.
+	ListUnpublished(ctx context.Context, limit int) ([]domain.StateChangedEvent, error)
 	MarkPublished(ctx context.Context, ids []int64) error
 	DeletePublishedBefore(ctx context.Context, cutoff time.Time) (int64, error)
 }
@@ -63,8 +64,8 @@ type RelayDeps struct {
 
 // Relay publishes outbox events at least once, in outbox id order.
 //
-// Each cycle runs in one transaction: take the advisory relay lock, claim a
-// batch, publish it, mark it published, commit. The lock makes at most one
+// Each cycle runs in one transaction: take the advisory relay lock, read a
+// batch of unpublished events, publish it, mark it published, commit. The lock makes at most one
 // replica publish at a time, which keeps per-device order: a device's events
 // are inserted while its row is locked, so their ids follow commit order. If
 // publishing or marking fails the transaction rolls back and the batch is
@@ -200,7 +201,7 @@ func (r *Relay) RelayOnce(ctx context.Context) (n int, err error) {
 			return nil
 		}
 
-		events, err := r.store.ClaimUnpublished(ctx, r.batchSize)
+		events, err := r.store.ListUnpublished(ctx, r.batchSize)
 		if err != nil || len(events) == 0 {
 			return err
 		}

@@ -16,11 +16,11 @@ import (
 //
 //		// make and configure a mocked outbox.Store
 //		mockedStore := &MockStore{
-//			ClaimUnpublishedFunc: func(ctx context.Context, limit int) ([]domain.StateChangedEvent, error) {
-//				panic("mock out the ClaimUnpublished method")
-//			},
 //			DeletePublishedBeforeFunc: func(ctx context.Context, cutoff time.Time) (int64, error) {
 //				panic("mock out the DeletePublishedBefore method")
+//			},
+//			ListUnpublishedFunc: func(ctx context.Context, limit int) ([]domain.StateChangedEvent, error) {
+//				panic("mock out the ListUnpublished method")
 //			},
 //			MarkPublishedFunc: func(ctx context.Context, ids []int64) error {
 //				panic("mock out the MarkPublished method")
@@ -35,11 +35,11 @@ import (
 //
 //	}
 type MockStore struct {
-	// ClaimUnpublishedFunc mocks the ClaimUnpublished method.
-	ClaimUnpublishedFunc func(ctx context.Context, limit int) ([]domain.StateChangedEvent, error)
-
 	// DeletePublishedBeforeFunc mocks the DeletePublishedBefore method.
 	DeletePublishedBeforeFunc func(ctx context.Context, cutoff time.Time) (int64, error)
+
+	// ListUnpublishedFunc mocks the ListUnpublished method.
+	ListUnpublishedFunc func(ctx context.Context, limit int) ([]domain.StateChangedEvent, error)
 
 	// MarkPublishedFunc mocks the MarkPublished method.
 	MarkPublishedFunc func(ctx context.Context, ids []int64) error
@@ -49,19 +49,19 @@ type MockStore struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
-		// ClaimUnpublished holds details about calls to the ClaimUnpublished method.
-		ClaimUnpublished []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// Limit is the limit argument value.
-			Limit int
-		}
 		// DeletePublishedBefore holds details about calls to the DeletePublishedBefore method.
 		DeletePublishedBefore []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Cutoff is the cutoff argument value.
 			Cutoff time.Time
+		}
+		// ListUnpublished holds details about calls to the ListUnpublished method.
+		ListUnpublished []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Limit is the limit argument value.
+			Limit int
 		}
 		// MarkPublished holds details about calls to the MarkPublished method.
 		MarkPublished []struct {
@@ -76,50 +76,10 @@ type MockStore struct {
 			Ctx context.Context
 		}
 	}
-	lockClaimUnpublished      sync.RWMutex
 	lockDeletePublishedBefore sync.RWMutex
+	lockListUnpublished       sync.RWMutex
 	lockMarkPublished         sync.RWMutex
 	lockTryLock               sync.RWMutex
-}
-
-// ClaimUnpublished calls ClaimUnpublishedFunc.
-func (mock *MockStore) ClaimUnpublished(ctx context.Context, limit int) ([]domain.StateChangedEvent, error) {
-	callInfo := struct {
-		Ctx   context.Context
-		Limit int
-	}{
-		Ctx:   ctx,
-		Limit: limit,
-	}
-	mock.lockClaimUnpublished.Lock()
-	mock.calls.ClaimUnpublished = append(mock.calls.ClaimUnpublished, callInfo)
-	mock.lockClaimUnpublished.Unlock()
-	if mock.ClaimUnpublishedFunc == nil {
-		var (
-			stateChangedEventsOut []domain.StateChangedEvent
-			errOut                error
-		)
-		return stateChangedEventsOut, errOut
-	}
-	return mock.ClaimUnpublishedFunc(ctx, limit)
-}
-
-// ClaimUnpublishedCalls gets all the calls that were made to ClaimUnpublished.
-// Check the length with:
-//
-//	len(mockedStore.ClaimUnpublishedCalls())
-func (mock *MockStore) ClaimUnpublishedCalls() []struct {
-	Ctx   context.Context
-	Limit int
-} {
-	var calls []struct {
-		Ctx   context.Context
-		Limit int
-	}
-	mock.lockClaimUnpublished.RLock()
-	calls = mock.calls.ClaimUnpublished
-	mock.lockClaimUnpublished.RUnlock()
-	return calls
 }
 
 // DeletePublishedBefore calls DeletePublishedBeforeFunc.
@@ -159,6 +119,46 @@ func (mock *MockStore) DeletePublishedBeforeCalls() []struct {
 	mock.lockDeletePublishedBefore.RLock()
 	calls = mock.calls.DeletePublishedBefore
 	mock.lockDeletePublishedBefore.RUnlock()
+	return calls
+}
+
+// ListUnpublished calls ListUnpublishedFunc.
+func (mock *MockStore) ListUnpublished(ctx context.Context, limit int) ([]domain.StateChangedEvent, error) {
+	callInfo := struct {
+		Ctx   context.Context
+		Limit int
+	}{
+		Ctx:   ctx,
+		Limit: limit,
+	}
+	mock.lockListUnpublished.Lock()
+	mock.calls.ListUnpublished = append(mock.calls.ListUnpublished, callInfo)
+	mock.lockListUnpublished.Unlock()
+	if mock.ListUnpublishedFunc == nil {
+		var (
+			stateChangedEventsOut []domain.StateChangedEvent
+			errOut                error
+		)
+		return stateChangedEventsOut, errOut
+	}
+	return mock.ListUnpublishedFunc(ctx, limit)
+}
+
+// ListUnpublishedCalls gets all the calls that were made to ListUnpublished.
+// Check the length with:
+//
+//	len(mockedStore.ListUnpublishedCalls())
+func (mock *MockStore) ListUnpublishedCalls() []struct {
+	Ctx   context.Context
+	Limit int
+} {
+	var calls []struct {
+		Ctx   context.Context
+		Limit int
+	}
+	mock.lockListUnpublished.RLock()
+	calls = mock.calls.ListUnpublished
+	mock.lockListUnpublished.RUnlock()
 	return calls
 }
 

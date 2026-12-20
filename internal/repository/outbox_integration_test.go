@@ -34,16 +34,16 @@ func insertEvents(t *testing.T, repo *repository.Outbox, n int) []domain.StateCh
 	return out
 }
 
-func claim(t *testing.T, repo *repository.Outbox, limit int) []domain.StateChangedEvent {
+func listUnpublished(t *testing.T, repo *repository.Outbox, limit int) []domain.StateChangedEvent {
 	t.Helper()
 	var got []domain.StateChangedEvent
 	err := database.WithinTx(context.Background(), func(ctx context.Context) error {
 		var err error
-		got, err = repo.ClaimUnpublished(ctx, limit)
+		got, err = repo.ListUnpublished(ctx, limit)
 		return err
 	})
 	if err != nil {
-		t.Fatalf("claim: %v", err)
+		t.Fatalf("list unpublished: %v", err)
 	}
 	return got
 }
@@ -58,12 +58,12 @@ func TestOutbox_RequiresTransaction(t *testing.T) {
 	if _, err := repo.TryLock(ctx); err == nil {
 		t.Error("TryLock outside a transaction must fail")
 	}
-	if _, err := repo.ClaimUnpublished(ctx, 10); err == nil {
-		t.Error("ClaimUnpublished outside a transaction must fail")
+	if _, err := repo.ListUnpublished(ctx, 10); err == nil {
+		t.Error("ListUnpublished outside a transaction must fail")
 	}
 }
 
-func TestOutbox_InsertClaimMarkCleanup(t *testing.T) {
+func TestOutbox_InsertListMarkCleanup(t *testing.T) {
 	pg.Reset(t)
 	ctx := context.Background()
 	repo := repository.NewOutbox(database)
@@ -78,13 +78,13 @@ func TestOutbox_InsertClaimMarkCleanup(t *testing.T) {
 		}
 	}
 
-	got := claim(t, repo, 10)
+	got := listUnpublished(t, repo, 10)
 	if len(got) != 3 {
-		t.Fatalf("claimed %d, want 3", len(got))
+		t.Fatalf("listed %d, want 3", len(got))
 	}
 	for i := range got {
 		if got[i] != inserted[i] {
-			t.Fatalf("claim[%d] = %+v, want %+v (oldest first)", i, got[i], inserted[i])
+			t.Fatalf("unpublished[%d] = %+v, want %+v (oldest first)", i, got[i], inserted[i])
 		}
 	}
 
@@ -94,7 +94,7 @@ func TestOutbox_InsertClaimMarkCleanup(t *testing.T) {
 	if err := repo.MarkPublished(ctx, nil); err != nil {
 		t.Fatalf("MarkPublished(nil): %v", err)
 	}
-	if left := claim(t, repo, 10); len(left) != 1 || left[0].ID != got[2].ID {
+	if left := listUnpublished(t, repo, 10); len(left) != 1 || left[0].ID != got[2].ID {
 		t.Fatalf("after mark, unpublished = %+v, want only id %d", left, got[2].ID)
 	}
 
@@ -106,7 +106,7 @@ func TestOutbox_InsertClaimMarkCleanup(t *testing.T) {
 	if n, err := repo.DeletePublishedBefore(ctx, time.Now().Add(time.Hour)); err != nil || n != 2 {
 		t.Fatalf("cleanup: n=%d err=%v, want 2", n, err)
 	}
-	if left := claim(t, repo, 10); len(left) != 1 {
+	if left := listUnpublished(t, repo, 10); len(left) != 1 {
 		t.Fatalf("unpublished row must survive cleanup, got %d", len(left))
 	}
 }
@@ -126,7 +126,7 @@ func TestOutbox_InsertRolledBackWithTransaction(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want boom", err)
 	}
-	if got := claim(t, repo, 10); len(got) != 0 {
+	if got := listUnpublished(t, repo, 10); len(got) != 0 {
 		t.Fatalf("event must not exist after rollback, got %d", len(got))
 	}
 }
@@ -189,25 +189,5 @@ func TestOutbox_TryLockIsExclusiveAcrossTransactions(t *testing.T) {
 	})
 	if err != nil || !second {
 		t.Fatalf("after release: acquired=%v err=%v, want true", second, err)
-	}
-}
-
-func TestOutbox_ClaimSkipsLockedRows(t *testing.T) {
-	pg.Reset(t)
-	repo := repository.NewOutbox(database)
-	events := insertEvents(t, repo, 3)
-
-	release := holdTx(t, func(ctx context.Context) error {
-		got, err := repo.ClaimUnpublished(ctx, 2)
-		if err == nil && len(got) != 2 {
-			return errors.New("first claimer should get 2 rows")
-		}
-		return err
-	})
-	defer release()
-
-	got := claim(t, repo, 10)
-	if len(got) != 1 || got[0].ID != events[2].ID {
-		t.Fatalf("second claimer got %+v, want only the unlocked row %d", got, events[2].ID)
 	}
 }

@@ -65,26 +65,26 @@ func (r *Outbox) TryLock(ctx context.Context) (acquired bool, err error) {
 	return acquired, nil
 }
 
-// ClaimUnpublished locks and returns up to limit unpublished events, oldest
-// first. Rows stay locked until the transaction ends. Must be called within
-// db.WithinTx.
-func (r *Outbox) ClaimUnpublished(ctx context.Context, limit int) (events []domain.StateChangedEvent, err error) {
-	ctx, span := telemetry.StartSpan(ctx, tracerScope, "OutboxRepository.ClaimUnpublished",
+// ListUnpublished returns up to limit unpublished events, oldest first. It
+// takes no row locks: callers must hold the relay lock (TryLock) in the same
+// transaction, which is why it must be called within db.WithinTx.
+func (r *Outbox) ListUnpublished(ctx context.Context, limit int) (events []domain.StateChangedEvent, err error) {
+	ctx, span := telemetry.StartSpan(ctx, tracerScope, "OutboxRepository.ListUnpublished",
 		dbSystem, attribute.Int("limit", limit))
 	defer telemetry.EndSpan(span, &err)
 
 	if !db.InTx(ctx) {
-		return nil, errors.Wrap(errNotInTx, "failed to claim outbox events")
+		return nil, errors.Wrap(errNotInTx, "failed to list unpublished outbox events")
 	}
-	rows, err := r.db.Queries(ctx).ClaimUnpublishedOutboxEvents(ctx, toInt32(limit))
+	rows, err := r.db.Queries(ctx).ListUnpublishedOutboxEvents(ctx, toInt32(limit))
 	if err != nil {
-		return nil, mapError(err, "failed to claim outbox events")
+		return nil, mapError(err, "failed to list unpublished outbox events")
 	}
 	events = make([]domain.StateChangedEvent, 0, len(rows))
 	for _, row := range rows {
 		events = append(events, toDomainEvent(row))
 	}
-	span.SetAttributes(attribute.Int("claimed", len(events)))
+	span.SetAttributes(attribute.Int("listed", len(events)))
 	return events, nil
 }
 

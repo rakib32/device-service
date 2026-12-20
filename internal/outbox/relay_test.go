@@ -38,7 +38,7 @@ func events(dev uuid.UUID, ids ...int64) []domain.StateChangedEvent {
 func lockedStore(evts []domain.StateChangedEvent) *mocks.MockStore {
 	return &mocks.MockStore{
 		TryLockFunc: func(context.Context) (bool, error) { return true, nil },
-		ClaimUnpublishedFunc: func(context.Context, int) ([]domain.StateChangedEvent, error) {
+		ListUnpublishedFunc: func(context.Context, int) ([]domain.StateChangedEvent, error) {
 			return evts, nil
 		},
 	}
@@ -54,8 +54,8 @@ func TestRelayOnce_PublishesAndMarksInOrder(t *testing.T) {
 	if err != nil || n != 3 {
 		t.Fatalf("RelayOnce = %d, %v; want 3, nil", n, err)
 	}
-	if got := store.ClaimUnpublishedCalls()[0].Limit; got != 10 {
-		t.Errorf("claim limit = %d, want 10", got)
+	if got := store.ListUnpublishedCalls()[0].Limit; got != 10 {
+		t.Errorf("list limit = %d, want 10", got)
 	}
 
 	calls := pub.PublishCalls()
@@ -85,8 +85,8 @@ func TestRelayOnce_SkipsWhenLockedElsewhere(t *testing.T) {
 	if n, err := r.RelayOnce(context.Background()); n != 0 || err != nil {
 		t.Fatalf("RelayOnce = %d, %v", n, err)
 	}
-	if len(store.ClaimUnpublishedCalls()) != 0 || len(pub.PublishCalls()) != 0 {
-		t.Fatal("claimed or published without the lock")
+	if len(store.ListUnpublishedCalls()) != 0 || len(pub.PublishCalls()) != 0 {
+		t.Fatal("listed or published without the lock")
 	}
 }
 
@@ -113,8 +113,8 @@ func TestRelayOnce_Errors(t *testing.T) {
 		"lock": {setup: func(s *mocks.MockStore, _ *notifymocks.MockPublisher) {
 			s.TryLockFunc = func(context.Context) (bool, error) { return false, boom }
 		}},
-		"claim": {setup: func(s *mocks.MockStore, _ *notifymocks.MockPublisher) {
-			s.ClaimUnpublishedFunc = func(context.Context, int) ([]domain.StateChangedEvent, error) { return nil, boom }
+		"list": {setup: func(s *mocks.MockStore, _ *notifymocks.MockPublisher) {
+			s.ListUnpublishedFunc = func(context.Context, int) ([]domain.StateChangedEvent, error) { return nil, boom }
 		}},
 		"publish": {setup: func(_ *mocks.MockStore, p *notifymocks.MockPublisher) {
 			p.PublishFunc = func(context.Context, ...notify.Message) error { return boom }
@@ -204,7 +204,7 @@ func TestRun_DrainsFullBatchesWithoutWaiting(t *testing.T) {
 	pending := events(dev, 1, 2, 3, 4, 5)
 	store := &mocks.MockStore{
 		TryLockFunc: func(context.Context) (bool, error) { return true, nil },
-		ClaimUnpublishedFunc: func(_ context.Context, limit int) ([]domain.StateChangedEvent, error) {
+		ListUnpublishedFunc: func(_ context.Context, limit int) ([]domain.StateChangedEvent, error) {
 			mu.Lock()
 			defer mu.Unlock()
 			n := min(limit, len(pending))
@@ -223,8 +223,8 @@ func TestRun_DrainsFullBatchesWithoutWaiting(t *testing.T) {
 	// Batches of 2, 2, 1: the last one is partial, so the relay then sleeps.
 	eventually(t, "all batches", func() bool { return len(pub.PublishCalls()) == 3 })
 	stop()
-	if n := len(store.ClaimUnpublishedCalls()); n != 3 {
-		t.Errorf("claims = %d, want 3 (no extra cycle before the poll interval)", n)
+	if n := len(store.ListUnpublishedCalls()); n != 3 {
+		t.Errorf("cycles = %d, want 3 (no extra cycle before the poll interval)", n)
 	}
 }
 
@@ -299,7 +299,7 @@ func TestNewRelay_Defaults(t *testing.T) {
 	if _, err := r.RelayOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := store.ClaimUnpublishedCalls()[0].Limit; got != outbox.DefaultBatchSize {
+	if got := store.ListUnpublishedCalls()[0].Limit; got != outbox.DefaultBatchSize {
 		t.Errorf("batch size = %d, want %d", got, outbox.DefaultBatchSize)
 	}
 }

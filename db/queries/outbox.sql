@@ -7,13 +7,14 @@ RETURNING id, device_id, previous_state, new_state, occurred_at, published_at;
 -- Transaction-scoped: released automatically on commit/rollback.
 SELECT pg_try_advisory_xact_lock(@lock_key::bigint) AS acquired;
 
--- name: ClaimUnpublishedOutboxEvents :many
+-- name: ListUnpublishedOutboxEvents :many
+-- No row locks: only the holder of the relay advisory lock runs this, so no
+-- other transaction competes for these rows.
 SELECT id, device_id, previous_state, new_state, occurred_at, published_at
 FROM device_state_outbox
 WHERE published_at IS NULL
 ORDER BY id
-LIMIT @batch_size
-FOR UPDATE SKIP LOCKED;
+LIMIT @batch_size;
 
 -- name: MarkOutboxEventsPublished :execrows
 UPDATE device_state_outbox
