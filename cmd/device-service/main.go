@@ -20,6 +20,8 @@ import (
 	"github.com/rakib/device-service/internal/db"
 	"github.com/rakib/device-service/internal/notify"
 	notifyredis "github.com/rakib/device-service/internal/notify/redis"
+	"github.com/rakib/device-service/internal/outbox"
+	"github.com/rakib/device-service/internal/repository"
 	"github.com/rakib/device-service/internal/telemetry"
 )
 
@@ -86,6 +88,17 @@ func run() error {
 		ClientBuffer: cfg.SSE.ClientBuffer,
 	})
 
+	// The relay publishes committed outbox events; the devices service (wired
+	// with the HTTP handlers) wakes it after each committed state change.
+	relay := outbox.NewRelay(outbox.RelayDeps{
+		Store:        repository.NewOutbox(database),
+		Txr:          database,
+		Publisher:    backend,
+		Logger:       logger,
+		PollInterval: cfg.Outbox.PollInterval,
+		BatchSize:    cfg.Outbox.BatchSize,
+		Retention:    cfg.Outbox.Retention,
+	})
 	apiServer := api.NewServer(api.ServerDeps{Logger: logger})
 
 	httpServer := &nethttp.Server{
@@ -99,6 +112,7 @@ func run() error {
 	}
 
 	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error { return relay.Run(gctx) })
 	g.Go(func() error {
 		if err := hub.Run(gctx); err != nil {
 			return fmt.Errorf("notification hub failed: %w", err)

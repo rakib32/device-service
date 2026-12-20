@@ -21,6 +21,7 @@ import (
 	"github.com/rakib/device-service/internal/domain"
 )
 
+//go:generate moq -pkg mocks -rm -stub -skip-ensure -out ./mocks/publisher.go . Publisher:MockPublisher
 //go:generate moq -pkg mocks -rm -stub -skip-ensure -out ./mocks/subscriber.go . Subscriber:MockSubscriber
 
 // Message is one payload on one topic, as moved by a pub/sub backend.
